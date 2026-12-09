@@ -1,0 +1,179 @@
+# True View Camera — Android build (Capacitor wrapper)
+#
+# What this workflow does:
+#   - Sets up JDK 17 + Node + the Android SDK on a GitHub-hosted runner.
+#   - Creates the Capacitor project from play-store/android-scaffold/,
+#     copies the single-file web app (index.html) into it as the web asset,
+#     syncs it, and patches the generated Android project to the build spec
+#     in play-store/PACKAGING.md (compileSdk/targetSdk 36, minSdk 24,
+#     versionCode 1, versionName 1.0, CAMERA permission only).
+#   - Builds a debug APK (installable for real-device testing) and a
+#     release AAB, and uploads both as workflow artifacts.
+#
+# SIGNING — READ THIS BEFORE ANY PLAY STORE UPLOAD:
+#   The release AAB produced by this workflow is UNSIGNED. Google Play will
+#   reject an unsigned bundle. No release keystore exists in this repo and
+#   none must ever be committed to it.
+#   Remaining signing steps, which only the app owner (Arpit) can do:
+#     1. Create the upload keystore himself (keytool, on his own machine)
+#        and keep the file + passwords in his own password manager,
+#        backed up in two places he controls.
+#     2. Add these GitHub Secrets himself (Settings -> Secrets and
+#        variables -> Actions): KEYSTORE_BASE64 (base64 of the keystore
+#        file), KEYSTORE_PASSWORD, KEY_ALIAS, KEY_PASSWORD.
+#     3. Only then can a signing config be wired into this workflow /
+#        android/app/build.gradle so bundleRelease produces a signed AAB,
+#        and the app can be enrolled in Play App Signing on first upload.
+#   Until those steps are done, treat the AAB artifact as a build check
+#   only — it proves the app compiles and packages, nothing more.
+#
+# PACKAGE ID:
+#   Package IDs are permanent once an app is created in Play Console.
+#   The default below is the suggestion from play-store/PACKAGING.md.
+#   It can be overridden in the manual-dispatch form, but it must be
+#   confirmed by the owner before the first Play Console upload; after
+#   that it can never be changed.
+
+name: Build Android (Capacitor)
+
+on:
+  workflow_dispatch:
+    inputs:
+      package_id:
+        description: "Android package ID (permanent — confirm before first Play upload)"
+        required: true
+        default: "com.ahujaarpit.trueviewcamera"
+        type: string
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    name: Build debug APK + unsigned release AAB
+    runs-on: ubuntu-latest
+    env:
+      PACKAGE_ID: ${{ github.event.inputs.package_id || 'com.ahujaarpit.trueviewcamera' }}
+    steps:
+      - name: Check out the repo
+        uses: actions/checkout@v4
+
+      - name: Set up JDK 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+
+      - name: Set up Node
+        uses: actions/setup-node@v4
+        with:
+          node-version: "20"
+
+      - name: Set up Android SDK
+        uses: android-actions/setup-android@v3
+
+      - name: Install Android platform 36 and build tools
+        run: |
+          yes | sdkmanager --licenses > /dev/null || true
+          sdkmanager "platforms;android-36" "build-tools;36.0.0" "platform-tools"
+
+      - name: Create the Capacitor project from the scaffold
+        run: |
+          mkdir -p app/www
+          cp play-store/android-scaffold/package.json app/package.json
+          cp play-store/android-scaffold/capacitor.config.json app/capacitor.config.json
+          # Set the package ID chosen for this run into the Capacitor config.
+          python3 - "$PACKAGE_ID" <<'PY'
+          import json, sys
+          path = "app/capacitor.config.json"
+          with open(path) as f:
+              cfg = json.load(f)
+          cfg["appId"] = sys.argv[1]
+          with open(path, "w") as f:
+              json.dump(cfg, f, indent=2)
+          print("appId set to", cfg["appId"])
+          PY
+          # The single-file web app is the entire web asset.
+          cp index.html app/www/index.html
+
+      - name: Install dependencies and add the Android platform
+        working-directory: app
+        run: |
+          npm install
+          npx cap add android
+          npx cap sync android
+
+      - name: Patch the Android project to the build spec
+        run: |
+          python3 - <<'PY'
+          import pathlib, re
+
+          # --- SDK / version spec (play-store/PACKAGING.md) ---
+          gradle = pathlib.Path("app/android/app/build.gradle")
+          text = gradle.read_text()
+          text = re.sub(r"compileSdk\s*=\s*\d+", "compileSdk = 36", text)
+          text = re.sub(r"targetSdk\s*=\s*\d+", "targetSdk = 36", text)
+          text = re.sub(r"minSdk\s*=\s*\d+", "minSdk = 24", text)
+          text = re.sub(r"versionCode\s+\d+", "versionCode 1", text)
+          text = re.sub(r'versionName\s+"[^"]*"', 'versionName "1.0"', text)
+          gradle.write_text(text)
+          print(gradle.read_text())
+
+          # --- CAMERA permission only, camera feature not hard-required ---
+          # (devices without a front camera install the app and see its
+          # "no camera" fallback instead of being filtered out by Play).
+          manifest = pathlib.Path("app/android/app/src/main/AndroidManifest.xml")
+          mtext = manifest.read_text()
+          if "android.permission.CAMERA" not in mtext:
+              mtext = mtext.replace(
+                  "</manifest>",
+                  '    <uses-permission android:name="android.permission.CAMERA" />\n'
+                  '    <uses-feature android:name="android.hardware.camera" '
+                  'android:required="false" />\n</manifest>',
+              )
+              manifest.write_text(mtext)
+          print(manifest.read_text())
+          PY
+
+      - name: Build debug APK
+        working-directory: app/android
+        run: ./gradlew assembleDebug
+
+      - name: Build release AAB (UNSIGNED — see header comment)
+        working-directory: app/android
+        run: ./gradlew bundleRelease
+
+      - name: Audit the merged manifest (must be CAMERA only)
+        run: |
+          MERGED=$(find app/android/app/build/intermediates -path '*merged_manifest*release*' -name 'AndroidManifest.xml' | head -n 1)
+          echo "Merged manifest: $MERGED"
+          if [ -n "$MERGED" ]; then cat "$MERGED"; fi
+          FORBIDDEN="RECORD_AUDIO READ_MEDIA_IMAGES READ_MEDIA_VIDEO READ_EXTERNAL_STORAGE WRITE_EXTERNAL_STORAGE ACCESS_FINE_LOCATION ACCESS_COARSE_LOCATION"
+          FAILED=0
+          for perm in $FORBIDDEN; do
+            if [ -n "$MERGED" ] && grep -q "$perm" "$MERGED"; then
+              echo "::error::Forbidden permission in merged manifest: $perm"
+              FAILED=1
+            fi
+          done
+          if [ -n "$MERGED" ] && ! grep -q "android.permission.CAMERA" "$MERGED"; then
+            echo "::error::CAMERA permission missing from merged manifest"
+            FAILED=1
+          fi
+          exit $FAILED
+
+      - name: Upload debug APK artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: true-view-camera-debug-apk
+          path: app/android/app/build/outputs/apk/debug/app-debug.apk
+          if-no-files-found: error
+
+      - name: Upload unsigned release AAB artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: true-view-camera-release-aab-UNSIGNED
+          path: app/android/app/build/outputs/bundle/release/app-release.aab
+          if-no-files-found: error
