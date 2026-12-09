@@ -78,8 +78,12 @@ jobs:
 
       - name: Install Android platform 36 and build tools
         run: |
-          yes | sdkmanager --licenses > /dev/null || true
-          sdkmanager "platforms;android-36" "build-tools;36.0.0" "platform-tools"
+          # sdkmanager is not on PATH on the runner (build #2 failed with
+          # "sdkmanager: command not found"); locate it under ANDROID_HOME.
+          SDKMANAGER="$(find "$ANDROID_HOME/cmdline-tools" -name sdkmanager -type f | sort | tail -n 1)"
+          echo "Using $SDKMANAGER"
+          yes | "$SDKMANAGER" --licenses > /dev/null || true
+          "$SDKMANAGER" "platforms;android-36" "build-tools;36.0.0" "platform-tools"
 
       - name: Create the Capacitor project from the scaffold
         run: |
