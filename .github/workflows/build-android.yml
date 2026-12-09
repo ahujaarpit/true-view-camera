@@ -71,8 +71,10 @@ jobs:
         with:
           node-version: "20"
 
-      - name: Set up Android SDK
-        uses: android-actions/setup-android@v3
+      # No setup-android action: GitHub's ubuntu runners ship the Android
+      # SDK preinstalled, and android-actions/setup-android@v3 fails on
+      # current runners (it requests the removed sdkmanager "tools"
+      # package — build #1 failed there). Use the preinstalled SDK.
 
       - name: Install Android platform 36 and build tools
         run: |
