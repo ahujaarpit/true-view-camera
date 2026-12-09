@@ -1,0 +1,1 @@
+{"dependencies":{"@capacitor/android":"^7.0.0","@capacitor/core":"^7.0.0"},"description":"True View Camera — live unmirrored front camera. Free, no ads, no tracking.","devDependencies":{"@capacitor/cli":"^7.0.0"},"name":"true-view-camera","private":true,"scripts":{"build:aab":"cd android && ./gradlew bundleRelease","sync":"npx cap sync android"},"version":"1.0.0"}
