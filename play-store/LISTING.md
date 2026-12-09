@@ -67,7 +67,11 @@ Made by Arpit Ahuja.
   email he does not want published — this address is public on the listing.
 
 ## Assets still to produce (specs in RESEARCH.md §11)
-- [ ] App icon 512×512 PNG, opaque — derive from the app's ring-shutter mark
+- [x] App icon artwork prepared (local asset, not yet in Play Console):
+      `play-store/assets/media-generation-true-view-camera-icon-0-aade4931-0565-42ed-9a06-5c7b13eff70a.webp`
+      — monochrome camera lens + face, matching the app's design language
+- [ ] App icon 512×512 PNG, opaque — convert the prepared artwork above to
+      512×512 PNG and upload it in Play Console
 - [ ] Feature graphic 1024×500
 - [ ] 2–8 phone screenshots (1080×1920): True View live view, Mirror compare,
       Text Test moment, About panel

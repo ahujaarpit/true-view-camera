@@ -88,11 +88,24 @@ Checked directly on this machine:
   instructions it was not retried. So **no AAB/APK was built in this VM**, and
   none is claimed anywhere in this pack.
 - Realistic build paths from here, in order:
-  1. **GitHub Actions on the public repo** (recommended): a workflow with
-     JDK 17 + Android SDK builds the Capacitor AAB in the cloud on every tag;
-     the upload keystore goes in GitHub Secrets (Arpit creates it and adds the
-     secret himself). No local tooling needed. Scaffold files for the
-     Capacitor project are in `android-scaffold/` to seed this.
+  1. **GitHub Actions on the public repo** (recommended) — **NOW BUILT**:
+     `.github/workflows/build-android.yml` runs on manual dispatch and on
+     every push to `main`. It sets up JDK 17 + Node + Android SDK, creates
+     the Capacitor project from `android-scaffold/`, copies `index.html` in
+     as the web asset, syncs, patches the generated project to the build
+     spec above (compileSdk/targetSdk 36, minSdk 24, versionCode 1,
+     versionName "1.0", CAMERA permission, camera feature not
+     hard-required), runs a merged-manifest audit that fails the build if
+     any forbidden permission appears, and uploads two artifacts: a debug
+     APK (real-device testing) and a release AAB.
+     **Signing is the one step the workflow deliberately does NOT do:**
+     the AAB artifact is unsigned and Play will reject it as-is. The upload
+     keystore must be created and kept by Arpit himself; only after he adds
+     the GitHub Secrets (`KEYSTORE_BASE64`, `KEYSTORE_PASSWORD`,
+     `KEY_ALIAS`, `KEY_PASSWORD`) can a signing config be wired in and the
+     bundle enrolled in Play App Signing. The workflow has been committed
+     but not yet run — its first run in the Actions tab is the proof it
+     builds cleanly.
   2. **Arpit's own computer** with Android Studio (bundles JDK + SDK): build
      and sign locally, ~30–60 min first time.
   3. This VM, **if** a JDK+SDK install is approved and completed later
